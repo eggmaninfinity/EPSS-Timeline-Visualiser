@@ -149,6 +149,7 @@ function renderChart(rows, descriptions) {
       scales: {
         y: {
           beginAtZero: true,
+          max: 1,
           ticks: { callback: (value) => `${(value * 100).toFixed(0)}%` }
         }
       }
