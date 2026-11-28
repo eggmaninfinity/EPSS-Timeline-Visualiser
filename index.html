@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Visualise EPSS score history for CVE identifiers" />
+    <title>EPSS Timeline Visualiser</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header>
+        <p class="eyebrow">FIRST EPSS</p>
+        <h1>EPSS Timeline Visualiser</h1>
+        <p class="subtitle">Enter CVE IDs to compare their Exploit Prediction Scoring System history.</p>
+      </header>
+
+      <form id="cve-form" autocomplete="off">
+        <label for="cve-input">CVE IDs</label>
+        <div class="input-row">
+          <input
+            id="cve-input"
+            name="cves"
+            placeholder="CVE-2021-44228, CVE-2024-3094"
+            aria-describedby="input-help"
+          />
+          <button id="submit-button" type="submit">Visualise</button>
+        </div>
+        <p id="input-help">Separate multiple IDs with commas or whitespace.</p>
+      </form>
+
+      <div id="status" role="status" aria-live="polite"></div>
+
+      <section id="chart-section" class="chart-card" hidden>
+        <div class="chart-heading">
+          <h2>Score history</h2>
+          <span id="chart-range"></span>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="epss-chart"></canvas>
+        </div>
+      </section>
+
+      <section id="table-section" hidden>
+        <h2>Latest scores</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>CVE</th>
+                <th>EPSS</th>
+                <th>Percentile</th>
+                <th>Source date</th>
+              </tr>
+            </thead>
+            <tbody id="latest-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

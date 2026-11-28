@@ -1,0 +1,193 @@
+const EPSS_API = "https://api.first.org/data/v1/epss";
+const CVE_PATTERN = /^CVE-[0-9]{4}-[0-9]{4,}$/i;
+
+const form = document.querySelector("#cve-form");
+const input = document.querySelector("#cve-input");
+const submitButton = document.querySelector("#submit-button");
+const status = document.querySelector("#status");
+const chartSection = document.querySelector("#chart-section");
+const tableSection = document.querySelector("#table-section");
+const chartRange = document.querySelector("#chart-range");
+const latestTbody = document.querySelector("#latest-tbody");
+
+let chart;
+
+function parseCves(raw) {
+  return [...new Set(raw
+    .split(/[,\s]+/) 
+    .map((value) => value.trim().toUpperCase())
+    .filter(Boolean))];
+}
+
+function setStatus(message = "", isError = false) {
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+}
+
+async function fetchEpssHistory(cves) {
+  const params = new URLSearchParams({ cve: cves.join(" ") });
+  // FIRST accepts a history window for the EPSS API; response fields include date, epss and percentile.
+  const response = await fetch(`${EPSS_API}?${params.toString()}`);
+  if (!response.ok) throw new Error(`EPSS API returned ${response.status}`);
+  const payload = await response.json();
+  return payload;
+}
+
+function formatDate(date) {
+  return new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" }).format(date);
+}
+
+function formatPercent(value) {
+  return `${(Number(value) * 100).toFixed(2)}%`;
+}
+
+function renderChart(rows) {
+  const dateSet = new Set();
+  const cveDates = new Map();
+
+  for (const cve of rows.keys()) {
+    cveDates.set(cve, new Map());
+  }
+
+  for (const [cve, history] of rows) {
+    for (const point of history) {
+      dateSet.add(point.date);
+      cveDates.get(cve).set(point.date, Number(point.epss));
+    }
+  }
+
+  const dates = [...dateSet].sort();
+  const colours = ["#265dd4", "#dc5a70", "#0f9d78", "#8b5cf6", "#d97706", "#0891b2"];
+
+  const datasets = [...rows.keys()].map((cve, index) => ({
+    label: cve,
+    data: dates.map((date) => cveDates.get(cve).get(date) ?? null),
+    borderColor: colours[index % colours.length],
+    backgroundColor: colours[index % colours.length],
+    borderWidth: 2,
+    pointRadius: 2,
+    pointHoverRadius: 5,
+    spanGaps: true,
+    tension: 0.15
+  }));
+
+  if (chart) chart.destroy();
+
+  chart = new Chart(document.querySelector("#epss-chart"), {
+    type: "line",
+    data: {
+      labels: dates.map((date) => formatDate(new Date(`${date}T00:00:00`))),
+      datasets
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "nearest", intersect: false },
+      plugins: {
+        legend: { position: "bottom" },
+        tooltip: {
+          callbacks: {
+            label(context) {
+              return `${context.dataset.label}: ${formatPercent(context.parsed.y)}`;
+            }
+          }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { callback: (value) => `${(value * 100).toFixed(0)}%` }
+        }
+      }
+    }
+  });
+
+  chartSection.hidden = false;
+  chartRange.textContent = dates.length
+    ? `${formatDate(new Date(`${dates[0]}T00:00:00`))} – ${formatDate(new Date(`${dates.at(-1)}T00:00:00`))}`
+    : "";
+}
+
+function renderLatest(rows) {
+  latestTbody.replaceChildren();
+
+  for (const [cve, history] of rows) {
+    const latest = history.at(-1);
+    if (!latest) continue;
+
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>${cve}</td>
+      <td>${formatPercent(latest.epss)}</td>
+      <td>${formatPercent(latest.percentile)}</td>
+      <td>${formatDate(new Date(`${latest.date}T00:00:00`))}</td>
+    `;
+    latestTbody.append(row);
+  }
+
+  tableSection.hidden = latestTbody.children.length === 0;
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventEvent && event.preventEvent();
+  event.preventDefault();
+
+  const cves = parseCves(input.value);
+  if (!cves.length) {
+    setStatus("Enter at least one CVE ID.", true);
+    input.focus();
+    return;
+  }
+
+  const invalid = cves.filter((cve) => !CVE_PATTERN.test(cve));
+  if (invalid.length) {
+    setStatus(`Invalid CVE ID${invalid.length > 1 ? "s" : ""}: ${invalid.join(", ")}. Use CVE-YYYY-NNNN format.`, true);
+    input.focus();
+    return;
+  }
+
+  submitButton.disabled = true;
+  setStatus(`Fetching EPSS history for ${cves.length} CVE${cves.length > 1 ? "s" : ""}…`);
+
+  try {
+    const payload = await fetchEpssHistory(cves);
+    const data = Array.isArray(payload.data) ? payload.data : [];
+
+    if (!data.length) {
+      chartSection.hidden = true;
+      tableSection.hidden = true;
+      setStatus("No EPSS data was found for those CVE IDs.", true);
+      return;
+    }
+
+    const rows = new Map(cves.map((cve) => [cve, []]));
+    for (const point of data) {
+      if (!rows.has(point.cve)) rows.set(point.cve, []);
+      rows.get(point.cve).push({
+        date: point.date,
+        epss: point.epss,
+        percentile: point.percentile
+      });
+    }
+
+    for (const history of rows.values()) {
+      history.sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    for (const cve of [...rows.keys()]) {
+      if (!rows.get(cve).length) rows.delete(cve);
+    }
+
+    renderChart(rows);
+    renderLatest(rows);
+
+    const found = rows.size;
+    setStatus(`Showing ${found} CVE${found === 1 ? "" : "s"} from the FIRST EPSS API.`);
+  } catch (error) {
+    chartSection.hidden = true;
+    tableSection.hidden = true;
+    setStatus(`Could not load EPSS data: ${error.message}`, true);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
