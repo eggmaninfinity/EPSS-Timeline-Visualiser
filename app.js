@@ -12,6 +12,29 @@ const latestTbody = document.querySelector("#latest-tbody");
 
 let chart;
 
+// Draw a subtle but clear horizontal threshold at EPSS 10%.
+const thresholdLinePlugin = {
+  id: "thresholdLine",
+  afterDraw(chartInstance) {
+    const yScale = chartInstance.scales.y;
+    if (!yScale) return;
+
+    const y = yScale.getPixelForValue(0.1);
+    const { left, right } = chartInstance.chartArea;
+    const ctx = chartInstance.ctx;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(217, 119, 6, 0.75)";
+    ctx.moveTo(left, y);
+    ctx.lineTo(right, y);
+    ctx.stroke();
+    ctx.restore();
+  }
+};
+
 function parseCves(raw) {
   return [...new Set(raw
     .split(/[,\s]+/)
@@ -110,6 +133,7 @@ function renderChart(rows) {
       labels: dates.map((date) => formatDate(new Date(`${date}T00:00:00`))),
       datasets
     },
+    plugins: [thresholdLinePlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
