@@ -1,5 +1,4 @@
 const EPSS_API = "https://api.first.org/data/v1/epss";
-const NVD_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 const CVE_PATTERN = /^CVE-[0-9]{4}-[0-9]{4,}$/i;
 
 const form = document.querySelector("#cve-form");
@@ -33,22 +32,6 @@ async function fetchEpssHistory(cves) {
   const response = await fetch(`${EPSS_API}?${params.toString()}`);
   if (!response.ok) throw new Error(`EPSS API returned ${response.status}`);
   return response.json();
-}
-
-async function fetchCveDescriptions(cves) {
-  if (!cves.length) return new Map();
-  const params = new URLSearchParams({ cveIds: cves.join(",") });
-  const response = await fetch(`${NVD_API}?${params.toString()}`);
-  if (!response.ok) throw new Error(`NVD API returned ${response.status}`);
-
-  const payload = await response.json();
-  const descriptions = new Map();
-  for (const item of payload.vulnerabilities || []) {
-    const cve = item.cve;
-    const description = cve.descriptions?.find((entry) => entry.lang === "en")?.value;
-    if (cve.id && description) descriptions.set(cve.id.toUpperCase(), description);
-  }
-  return descriptions;
 }
 
 // The time-series scope can return one record per date or a per-CVE record
@@ -89,12 +72,7 @@ function formatPercent(value) {
   return `${(Number(value) * 100).toFixed(2)}%`;
 }
 
-function cveLabel(cve, descriptions) {
-  const description = descriptions.get(cve);
-  return description ? `${cve} — ${description}` : cve;
-}
-
-function renderChart(rows, descriptions) {
+function renderChart(rows) {
   const dateSet = new Set();
   const cveDates = new Map();
 
@@ -113,7 +91,7 @@ function renderChart(rows, descriptions) {
   const colours = ["#265dd4", "#dc5a70", "#0f9d78", "#8b5cf6", "#d97706", "#0891b2"];
 
   const datasets = [...rows.keys()].map((cve, index) => ({
-    label: cveLabel(cve, descriptions),
+    label: cve,
     data: dates.map((date) => cveDates.get(cve).get(date) ?? null),
     borderColor: colours[index % colours.length],
     backgroundColor: colours[index % colours.length],
@@ -152,8 +130,6 @@ function renderChart(rows, descriptions) {
           max: 1,
           bounds: "ticks",
           ticks: {
-            minRotation: 0,
-            maxRotation: 0,
             stepSize: 0.2,
             autoSkip: false,
             includeBounds: true,
@@ -170,7 +146,7 @@ function renderChart(rows, descriptions) {
     : "Last 30 days";
 }
 
-function renderLatest(rows, descriptions) {
+function renderLatest(rows) {
   latestTbody.replaceChildren();
 
   for (const [cve, history] of rows) {
@@ -178,18 +154,12 @@ function renderLatest(rows, descriptions) {
     if (!latest) continue;
 
     const row = document.createElement("tr");
-    const values = [
-      cve,
-      descriptions.get(cve) || "Description unavailable from NVD",
-      formatPercent(latest.epss),
-      formatPercent(latest.percentile),
-      formatDate(new Date(`${latest.date}T00:00:00`))
-    ];
-    for (const value of values) {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.append(cell);
-    }
+    row.innerHTML = `
+      <td>${cve}</td>
+      <td>${formatPercent(latest.epss)}</td>
+      <td>${formatPercent(latest.percentile)}</td>
+      <td>${formatDate(new Date(`${latest.date}T00:00:00`))}</td>
+    `;
     latestTbody.append(row);
   }
 
@@ -214,16 +184,10 @@ form.addEventListener("submit", async (event) => {
   }
 
   submitButton.disabled = true;
-  setStatus(`Fetching EPSS history and CVE descriptions for ${cves.length} CVE${cves.length > 1 ? "s" : ""}…`);
+  setStatus(`Fetching the last 30 days of EPSS history for ${cves.length} CVE${cves.length > 1 ? "s" : ""}…`);
 
   try {
-    const [payload, descriptions] = await Promise.all([
-      fetchEpssHistory(cves),
-      fetchCveDescriptions(cves).catch((error) => {
-        console.warn("Could not load CVE descriptions from NVD:", error);
-        return new Map();
-      })
-    ]);
+    const payload = await fetchEpssHistory(cves);
     const data = extractHistoryPoints(payload);
 
     if (!data.length) {
@@ -259,13 +223,11 @@ form.addEventListener("submit", async (event) => {
       return;
     }
 
-    renderChart(rows, descriptions);
-    renderLatest(rows, descriptions);
+    renderChart(rows);
+    renderLatest(rows);
 
     const pointCount = [...rows.values()].reduce((total, history) => total + history.length, 0);
-    const nvdCount = [...rows.keys()].filter((cve) => descriptions.has(cve)).length;
-    const nvdMessage = nvdCount < rows.size ? " Some NVD descriptions were unavailable." : "";
-    setStatus(`Showing ${pointCount} daily time-series points across ${rows.size} CVE${rows.size === 1 ? "" : "s"}.${nvdMessage}`);
+    setStatus(`Showing ${pointCount} daily time-series point${pointCount === 1 ? "" : "s"} across ${rows.size} CVE${rows.size === 1 ? "" : "s"}.`);
   } catch (error) {
     chartSection.hidden = true;
     tableSection.hidden = true;
