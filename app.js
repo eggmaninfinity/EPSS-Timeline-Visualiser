@@ -1,4 +1,5 @@
 const EPSS_API = "https://api.first.org/data/v1/epss";
+const CVE_API = "https://cveawg.mitre.org/api/cve";
 const CVE_PATTERN = /^CVE-[0-9]{4}-[0-9]{4,}$/i;
 
 const form = document.querySelector("#cve-form");
@@ -57,6 +58,22 @@ async function fetchEpssHistory(cves) {
   return response.json();
 }
 
+async function fetchCveTitles(cves) {
+  const results = await Promise.all(cves.map(async (cve) => {
+    try {
+      const response = await fetch(`${CVE_API}/${encodeURIComponent(cve)}`);
+      if (!response.ok) return [cve, null];
+      const record = await response.json();
+      const title = record.containers?.cna?.title;
+      return [cve, typeof title === "string" && title.trim() ? title.trim() : null];
+    } catch (error) {
+      console.warn(`Could not load MITRE title for ${cve}:`, error);
+      return [cve, null];
+    }
+  }));
+  return new Map(results);
+}
+
 // The time-series scope can return one record per date or a per-CVE record
 // containing a nested time-series array. Normalize both forms for the chart.
 function extractHistoryPoints(payload) {
@@ -95,7 +112,12 @@ function formatPercent(value) {
   return `${(Number(value) * 100).toFixed(2)}%`;
 }
 
-function renderChart(rows) {
+function cveLabel(cve, titles) {
+  const title = titles.get(cve);
+  return title ? `${cve} — ${title}` : cve;
+}
+
+function renderChart(rows, titles) {
   const dateSet = new Set();
   const cveDates = new Map();
 
@@ -114,7 +136,7 @@ function renderChart(rows) {
   const colours = ["#265dd4", "#dc5a70", "#0f9d78", "#8b5cf6", "#d97706", "#0891b2"];
 
   const datasets = [...rows.keys()].map((cve, index) => ({
-    label: cve,
+    label: cveLabel(cve, titles),
     data: dates.map((date) => cveDates.get(cve).get(date) ?? null),
     borderColor: colours[index % colours.length],
     backgroundColor: colours[index % colours.length],
@@ -170,7 +192,7 @@ function renderChart(rows) {
     : "Last 30 days";
 }
 
-function renderLatest(rows) {
+function renderLatest(rows, titles) {
   latestTbody.replaceChildren();
 
   for (const [cve, history] of rows) {
@@ -178,12 +200,18 @@ function renderLatest(rows) {
     if (!latest) continue;
 
     const row = document.createElement("tr");
-    row.innerHTML = `
-      <td>${cve}</td>
-      <td>${formatPercent(latest.epss)}</td>
-      <td>${formatPercent(latest.percentile)}</td>
-      <td>${formatDate(new Date(`${latest.date}T00:00:00`))}</td>
-    `;
+    const values = [
+      cve,
+      titles.get(cve) || "Title unavailable from CVE.org",
+      formatPercent(latest.epss),
+      formatPercent(latest.percentile),
+      formatDate(new Date(`${latest.date}T00:00:00`))
+    ];
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
     latestTbody.append(row);
   }
 
@@ -208,10 +236,13 @@ form.addEventListener("submit", async (event) => {
   }
 
   submitButton.disabled = true;
-  setStatus(`Fetching the last 30 days of EPSS history for ${cves.length} CVE${cves.length > 1 ? "s" : ""}…`);
+  setStatus(`Fetching EPSS history and CVE titles for ${cves.length} CVE${cves.length > 1 ? "s" : ""}…`);
 
   try {
-    const payload = await fetchEpssHistory(cves);
+    const [payload, titles] = await Promise.all([
+      fetchEpssHistory(cves),
+      fetchCveTitles(cves)
+    ]);
     const data = extractHistoryPoints(payload);
 
     if (!data.length) {
@@ -247,11 +278,13 @@ form.addEventListener("submit", async (event) => {
       return;
     }
 
-    renderChart(rows);
-    renderLatest(rows);
+    renderChart(rows, titles);
+    renderLatest(rows, titles);
 
     const pointCount = [...rows.values()].reduce((total, history) => total + history.length, 0);
-    setStatus(`Showing ${pointCount} daily time-series point${pointCount === 1 ? "" : "s"} across ${rows.size} CVE${rows.size === 1 ? "" : "s"}.`);
+    const titledCount = [...rows.keys()].filter((cve) => titles.has(cve)).length;
+    const titleMessage = titledCount < rows.size ? " Some CVE titles were unavailable." : "";
+    setStatus(`Showing ${pointCount} daily time-series points across ${rows.size} CVE${rows.size === 1 ? "" : "s"}.${titleMessage}`);
   } catch (error) {
     chartSection.hidden = true;
     tableSection.hidden = true;
