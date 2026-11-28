@@ -34,6 +34,36 @@ async function fetchEpssHistory(cves) {
   return response.json();
 }
 
+// The time-series scope can return one record per date or a per-CVE record
+// containing a nested time-series array. Normalize both forms for the chart.
+function extractHistoryPoints(payload) {
+  const points = [];
+  const records = Array.isArray(payload.data) ? payload.data : [];
+
+  for (const record of records) {
+    const cve = String(record.cve || "").toUpperCase();
+    const series = record["time-series"] ?? record.time_series ?? record.timeSeries;
+
+    if (Array.isArray(series)) {
+      for (const point of series) {
+        points.push({ ...point, cve: point.cve || cve });
+      }
+    } else if (series && typeof series === "object") {
+      for (const [date, value] of Object.entries(series)) {
+        if (value && typeof value === "object") {
+          points.push({ ...value, date: value.date || date, cve: value.cve || cve });
+        } else {
+          points.push({ date, epss: value, cve });
+        }
+      }
+    } else if (record.date) {
+      points.push(record);
+    }
+  }
+
+  return points.filter((point) => point.date && point.epss != null);
+}
+
 function formatDate(date) {
   return new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" }).format(date);
 }
@@ -66,8 +96,8 @@ function renderChart(rows) {
     borderColor: colours[index % colours.length],
     backgroundColor: colours[index % colours.length],
     borderWidth: 2,
-    pointRadius: 2,
-    pointHoverRadius: 5,
+    pointRadius: 3,
+    pointHoverRadius: 6,
     spanGaps: true,
     tension: 0.15
   }));
@@ -105,7 +135,7 @@ function renderChart(rows) {
 
   chartSection.hidden = false;
   chartRange.textContent = dates.length
-    ? `Last 30 days · ${formatDate(new Date(`${dates[0]}T00:00:00`))} – ${formatDate(new Date(`${dates.at(-1)}T00:00:00`))}`
+    ? `Last 30 days · ${dates.length} daily points · ${formatDate(new Date(`${dates[0]}T00:00:00`))} – ${formatDate(new Date(`${dates.at(-1)}T00:00:00`))}`
     : "Last 30 days";
 }
 
@@ -151,12 +181,12 @@ form.addEventListener("submit", async (event) => {
 
   try {
     const payload = await fetchEpssHistory(cves);
-    const data = Array.isArray(payload.data) ? payload.data : [];
+    const data = extractHistoryPoints(payload);
 
     if (!data.length) {
       chartSection.hidden = true;
       tableSection.hidden = true;
-      setStatus("No EPSS history was found for those CVE IDs.", true);
+      setStatus("The API returned no time-series points for those CVE IDs.", true);
       return;
     }
 
@@ -182,15 +212,15 @@ form.addEventListener("submit", async (event) => {
     if (!rows.size) {
       chartSection.hidden = true;
       tableSection.hidden = true;
-      setStatus("No EPSS history was found for those CVE IDs.", true);
+      setStatus("The API returned time-series data, but no points matched the requested CVE IDs.", true);
       return;
     }
 
     renderChart(rows);
     renderLatest(rows);
 
-    const found = rows.size;
-    setStatus(`Showing the last 30 days of EPSS history for ${found} CVE${found === 1 ? "" : "s"}.`);
+    const pointCount = [...rows.values()].reduce((total, history) => total + history.length, 0);
+    setStatus(`Showing ${pointCount} daily time-series point${pointCount === 1 ? "" : "s"} across ${rows.size} CVE${rows.size === 1 ? "" : "s"}.`);
   } catch (error) {
     chartSection.hidden = true;
     tableSection.hidden = true;
