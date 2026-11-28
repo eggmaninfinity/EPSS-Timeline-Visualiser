@@ -1,6 +1,6 @@
 # EPSS Timeline Visualiser
 
-A small, dependency-free (except for Chart.js) web app for comparing the EPSS score history of one or more CVEs.
+A small web app for comparing the last 30 days of EPSS score history for one or more CVEs. It uses Chart.js for the timeline and the FIRST EPSS API's `scope=time-series` query.
 
 ## Run locally
 
@@ -14,9 +14,4 @@ Then visit `http://localhost:8000`.
 
 ## GitHub Pages
 
-After pushing to `main`, use **Settings → Pages** and select:
-
-- **Source:** Deploy from a branch
-- **Branch:** `main` / `(root)`
-
-The live app uses the FIRST EPSS API in the browser.
+The app is published with GitHub Pages from the `main` branch root. It requests time-series data directly from the FIRST EPSS API in the browser.

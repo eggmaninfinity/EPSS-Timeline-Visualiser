@@ -14,7 +14,7 @@ let chart;
 
 function parseCves(raw) {
   return [...new Set(raw
-    .split(/[,\s]+/) 
+    .split(/[,\s]+/)
     .map((value) => value.trim().toUpperCase())
     .filter(Boolean))];
 }
@@ -25,12 +25,13 @@ function setStatus(message = "", isError = false) {
 }
 
 async function fetchEpssHistory(cves) {
-  const params = new URLSearchParams({ cve: cves.join(" ") });
-  // FIRST accepts a history window for the EPSS API; response fields include date, epss and percentile.
+  const params = new URLSearchParams({
+    cve: cves.join(","),
+    scope: "time-series"
+  });
   const response = await fetch(`${EPSS_API}?${params.toString()}`);
   if (!response.ok) throw new Error(`EPSS API returned ${response.status}`);
-  const payload = await response.json();
-  return payload;
+  return response.json();
 }
 
 function formatDate(date) {
@@ -104,8 +105,8 @@ function renderChart(rows) {
 
   chartSection.hidden = false;
   chartRange.textContent = dates.length
-    ? `${formatDate(new Date(`${dates[0]}T00:00:00`))} – ${formatDate(new Date(`${dates.at(-1)}T00:00:00`))}`
-    : "";
+    ? `Last 30 days · ${formatDate(new Date(`${dates[0]}T00:00:00`))} – ${formatDate(new Date(`${dates.at(-1)}T00:00:00`))}`
+    : "Last 30 days";
 }
 
 function renderLatest(rows) {
@@ -129,7 +130,6 @@ function renderLatest(rows) {
 }
 
 form.addEventListener("submit", async (event) => {
-  event.preventEvent && event.preventEvent();
   event.preventDefault();
 
   const cves = parseCves(input.value);
@@ -147,7 +147,7 @@ form.addEventListener("submit", async (event) => {
   }
 
   submitButton.disabled = true;
-  setStatus(`Fetching EPSS history for ${cves.length} CVE${cves.length > 1 ? "s" : ""}…`);
+  setStatus(`Fetching the last 30 days of EPSS history for ${cves.length} CVE${cves.length > 1 ? "s" : ""}…`);
 
   try {
     const payload = await fetchEpssHistory(cves);
@@ -156,14 +156,15 @@ form.addEventListener("submit", async (event) => {
     if (!data.length) {
       chartSection.hidden = true;
       tableSection.hidden = true;
-      setStatus("No EPSS data was found for those CVE IDs.", true);
+      setStatus("No EPSS history was found for those CVE IDs.", true);
       return;
     }
 
     const rows = new Map(cves.map((cve) => [cve, []]));
     for (const point of data) {
-      if (!rows.has(point.cve)) rows.set(point.cve, []);
-      rows.get(point.cve).push({
+      const cve = String(point.cve || "").toUpperCase();
+      if (!rows.has(cve)) continue;
+      rows.get(cve).push({
         date: point.date,
         epss: point.epss,
         percentile: point.percentile
@@ -178,11 +179,18 @@ form.addEventListener("submit", async (event) => {
       if (!rows.get(cve).length) rows.delete(cve);
     }
 
+    if (!rows.size) {
+      chartSection.hidden = true;
+      tableSection.hidden = true;
+      setStatus("No EPSS history was found for those CVE IDs.", true);
+      return;
+    }
+
     renderChart(rows);
     renderLatest(rows);
 
     const found = rows.size;
-    setStatus(`Showing ${found} CVE${found === 1 ? "" : "s"} from the FIRST EPSS API.`);
+    setStatus(`Showing the last 30 days of EPSS history for ${found} CVE${found === 1 ? "" : "s"}.`);
   } catch (error) {
     chartSection.hidden = true;
     tableSection.hidden = true;
