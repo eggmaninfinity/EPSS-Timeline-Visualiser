@@ -148,9 +148,17 @@ function renderChart(rows, descriptions) {
       },
       scales: {
         y: {
-          beginAtZero: true,
+          min: 0,
           max: 1,
-          ticks: { callback: (value) => `${(value * 100).toFixed(0)}%` }
+          bounds: "ticks",
+          ticks: {
+            minRotation: 0,
+            maxRotation: 0,
+            stepSize: 0.2,
+            autoSkip: false,
+            includeBounds: true,
+            callback: (value) => `${(value * 100).toFixed(0)}%`
+          }
         }
       }
     }
