@@ -10,11 +10,8 @@ const chartSection = document.querySelector("#chart-section");
 const tableSection = document.querySelector("#table-section");
 const chartRange = document.querySelector("#chart-range");
 const latestTbody = document.querySelector("#latest-tbody");
-const yAxisScale = document.querySelector("#y-axis-scale");
 
 let chart;
-let currentRows;
-let currentTitles;
 
 // Draw a subtle but clear horizontal threshold at EPSS 10%.
 const thresholdLinePlugin = {
@@ -123,7 +120,6 @@ function cveLabel(cve, titles) {
 function renderChart(rows, titles) {
   const dateSet = new Set();
   const cveDates = new Map();
-  const scaleType = yAxisScale.value;
 
   for (const cve of rows.keys()) {
     cveDates.set(cve, new Map());
@@ -141,12 +137,7 @@ function renderChart(rows, titles) {
 
   const datasets = [...rows.keys()].map((cve, index) => ({
     label: cveLabel(cve, titles),
-    // Zero has no finite position on a logarithmic axis, so omit those points
-    // in log mode while retaining them in the source data and latest-scores table.
-    data: dates.map((date) => {
-      const value = cveDates.get(cve).get(date);
-      return scaleType === "logarithmic" && value === 0 ? null : (value ?? null);
-    }),
+    data: dates.map((date) => cveDates.get(cve).get(date) ?? null),
     borderColor: colours[index % colours.length],
     backgroundColor: colours[index % colours.length],
     borderWidth: 2,
@@ -157,15 +148,6 @@ function renderChart(rows, titles) {
   }));
 
   if (chart) chart.destroy();
-
-  const tickOptions = {
-    callback: (value) => `${(Number(value) * 100).toFixed(2).replace(/\.00$/, "")}%`
-  };
-  if (scaleType === "linear") {
-    tickOptions.stepSize = 0.2;
-    tickOptions.autoSkip = false;
-    tickOptions.includeBounds = true;
-  }
 
   chart = new Chart(document.querySelector("#epss-chart"), {
     type: "line",
@@ -190,10 +172,15 @@ function renderChart(rows, titles) {
       },
       scales: {
         y: {
-          type: scaleType,
-          min: scaleType === "logarithmic" ? 0.0001 : 0,
+          min: 0,
           max: 1,
-          ticks: tickOptions
+          bounds: "ticks",
+          ticks: {
+            stepSize: 0.2,
+            autoSkip: false,
+            includeBounds: true,
+            callback: (value) => `${(value * 100).toFixed(0)}%`
+          }
         }
       }
     }
@@ -230,10 +217,6 @@ function renderLatest(rows, titles) {
 
   tableSection.hidden = latestTbody.children.length === 0;
 }
-
-yAxisScale.addEventListener("change", () => {
-  if (currentRows && currentTitles) renderChart(currentRows, currentTitles);
-});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -295,8 +278,6 @@ form.addEventListener("submit", async (event) => {
       return;
     }
 
-    currentRows = rows;
-    currentTitles = titles;
     renderChart(rows, titles);
     renderLatest(rows, titles);
 
