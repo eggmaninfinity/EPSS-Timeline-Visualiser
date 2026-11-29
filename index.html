@@ -33,9 +33,19 @@
 
       <section id="chart-section" class="chart-card" hidden>
         <div class="chart-heading">
-          <h2>Score history</h2>
-          <span id="chart-range"></span>
+          <div>
+            <h2>Score history</h2>
+            <span id="chart-range"></span>
+          </div>
+          <div class="scale-control">
+            <label for="y-axis-scale">Y-axis scale</label>
+            <select id="y-axis-scale" aria-describedby="scale-help">
+              <option value="linear">Linear</option>
+              <option value="logarithmic">Logarithmic</option>
+            </select>
+          </div>
         </div>
+        <p id="scale-help" class="scale-help">Logarithmic view omits 0% scores, which cannot be plotted on a log scale.</p>
         <div class="chart-wrapper">
           <canvas id="epss-chart"></canvas>
         </div>
